@@ -13,6 +13,45 @@ Chaque version publiée est marquée d'une étiquette Git (`v1.0.0`…). Les ver
 
 ## [Non publié]
 
+## [1.1.0] — 2026-12-02
+
+### Ajouté
+- **Assistant fenêtré** `MigrationSSD-Assistant.exe` : poste détecté en tête, choix de
+  l'ancien SSD dans une liste, bouton « Tout restaurer », une case par étape, barre de
+  progression, journal en direct, résultat final, boutons « Ouvrir le rapport », « Ouvrir le
+  journal des copies » et « Effacer le dossier Migration » (proposé seulement si tout est OK).
+  Confirmation dans une fenêtre avant Axisanté. Le lanceur console reste disponible.
+- **Rapport de migration** HTML sur le Bureau de l'utilisateur (`Rapport migration
+  AAAA-MM-JJ HHmm.html`) : poste, utilisateur, compte administrateur utilisé, espace disque,
+  résultat par étape, vérification des copies, versions d'Axisanté, logiciels de l'ancien poste
+  absents du nouveau, liste de ce qui reste à faire. Imprimable (ou « Imprimer en PDF »
+  depuis le navigateur). Écrit aussi en cas d'arrêt sur erreur.
+- **Imprimantes et lecteurs réseau** (nouvelle étape) : les ports IP sont recréés et
+  l'imprimante est ajoutée si son pilote est présent ; sinon le port est prêt et le pilote à
+  installer est indiqué. Imprimantes USB, WSD ou partagées signalées à installer à la main.
+  Les lecteurs réseau sont inscrits dans le profil de l'utilisateur et se reconnectent à sa
+  prochaine ouverture de session.
+- **Vérification des copies** : après chaque copie, chaque fichier de l'ancien disque est
+  recherché sur le nouveau avec sa taille. Stricte pour Axisanté, Firefox et la sauvegarde
+  Axisanté (un fichier manquant ou différent est signalé) ; pour les dossiers utilisateur, un
+  fichier déjà présent et différent est compté comme « conservé » ; indicative pour l'ancien
+  AppData (fichiers verrouillés).
+- **Contrôle de l'espace disque** avant toute copie : taille des copies, sauvegarde Axisanté,
+  environ 15 Go pour les logiciels et 5 Go de marge, comparés à l'espace libre de C:. Arrêt
+  avant de copier si c'est insuffisant (`-IgnorerEspace` pour passer outre).
+- **Version d'Axisanté** comparée automatiquement (versions des programmes des dossiers
+  AxiSoftware des deux disques) : copie refusée si elles diffèrent, si Axisanté n'est pas
+  installé sur le nouveau poste ou si la comparaison est impossible
+  (`-ForcerVersionAxisante` pour passer outre).
+- Script 2 : choix des étapes avec `-Etapes` (`Logiciels, Wifi, Fichiers, Firefox, AppData,
+  Imprimantes, Axisante, Raccourcis`), `-Rapport` pour choisir l'emplacement du rapport,
+  `-Resultat` pour un récapitulatif lisible par programme.
+
+### Modifié
+- Les étapes s'affichent « Étape n/N : … » selon les étapes choisies.
+- `-AxisanteSeulement` et `-RaccourcisSeulement` restent acceptés (équivalent de `-Etapes`).
+- `build.sh` produit les deux exécutables et `dist/SHA256SUMS.txt`.
+
 ## [1.0.0] — 2026-12-02
 
 Première version considérée comme utilisable chez un client. Corrige les points de l'audit
@@ -117,7 +156,8 @@ Premier état conservé des scripts.
   du Bureau, des Documents, Images, Musique, Vidéos, Favoris et Téléchargements, ancien
   AppData copié à côté.
 
-[Non publié]: ../../compare/v1.0.0...HEAD
+[Non publié]: ../../compare/v1.1.0...HEAD
+[1.1.0]: ../../compare/v1.0.0...v1.1.0
 [1.0.0]: ../../compare/v0.5.0...v1.0.0
 [0.5.0]: ../../compare/v0.4.0...v0.5.0
 [0.4.0]: ../../compare/v0.3.0...v0.4.0

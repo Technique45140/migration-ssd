@@ -5,7 +5,7 @@
 # Code retour : 0 = tout est OK, 2 = terminé avec des points à reprendre.
 param([string]$Utilisateur)
 
-$Version = '1.0.0'
+$Version = '1.1.0'
 $out = 'C:\Migration'
 $aReprendre = @()
 
