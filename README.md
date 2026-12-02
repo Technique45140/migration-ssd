@@ -16,6 +16,12 @@ Firefox, Axisanté, raccourcis).
 6. Garder l'ancien SSD quelques semaines en lieu sûr, puis l'effacer de façon sécurisée
    (il contient des données de santé).
 
+**Premier lancement de l'exe :** il n'est pas signé (pas de certificat de signature de code).
+Windows SmartScreen peut afficher « Windows a protégé votre ordinateur » : cliquer sur
+« Informations complémentaires » puis « Exécuter quand même ». Avant cela, vérifier son
+empreinte avec `Get-FileHash .\MigrationSSD.exe` et la comparer au fichier
+`MigrationSSD.exe.sha256` livré avec.
+
 Les scripts se lancent aussi sans l'exe, dans PowerShell en administrateur :
 
 ```powershell

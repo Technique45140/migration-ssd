@@ -67,24 +67,53 @@ static void pause_key(void) {
 // ---------------------------------------------------------------- détection
 typedef struct {
     wchar_t source;          // lettre de l'ancien SSD (0 si non trouvé)
-    BOOL    export_local;    // C:\Migration\apps.json présent : on est sur l'ancien poste, export déjà fait
+    BOOL    export_trouve;   // le dossier Migration est présent sur l'ancien SSD
+    BOOL    export_local;    // C:\Migration présent : on est sur l'ancien poste, export déjà fait
+    BOOL    windows_recent;  // Windows installé il y a moins de 7 jours : probablement le nouveau poste
     BOOL    axisante;        // Axisanté présent sur l'ancien SSD
     wchar_t profil[128];     // nom du profil exporté
 } Etat;
 
 static BOOL exists(const wchar_t *p) { return GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES; }
 
+// Lettre du premier disque D: à Z: qui contient le fichier ou dossier `suffixe`
+static wchar_t find_drive(DWORD drives, const wchar_t *suffixe) {
+    for (int i = 3; i < 26; i++) {
+        if (!(drives & (1u << i))) continue;
+        wchar_t p[MAX_PATH];
+        _snwprintf(p, MAX_PATH, L"%c:\\%s", L'A' + i, suffixe);
+        if (exists(p)) return L'A' + i;
+    }
+    return 0;
+}
+
+static BOOL windows_installe_recemment(void) {
+    DWORD date = 0, taille = sizeof(date);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+                     L"InstallDate", RRF_RT_REG_DWORD, NULL, &date, &taille) != ERROR_SUCCESS || !date)
+        return FALSE;
+    FILETIME ft; GetSystemTimeAsFileTime(&ft);
+    ULONGLONG maintenant = ((((ULONGLONG)ft.dwHighDateTime) << 32) | ft.dwLowDateTime) / 10000000ULL - 11644473600ULL;
+    return maintenant >= date && maintenant - date < 7ULL * 24 * 3600;
+}
+
 static void detect(Etat *e) {
     ZeroMemory(e, sizeof(*e));
     DWORD old = SetErrorMode(SEM_FAILCRITICALERRORS);   // pas de boîte « insérez un disque »
     DWORD drives = GetLogicalDrives();
-    for (int i = 3; i < 26 && !e->source; i++) {        // D: à Z:
-        if (!(drives & (1u << i))) continue;
-        wchar_t p[MAX_PATH];
-        _snwprintf(p, MAX_PATH, L"%c:\\Migration\\apps.json", L'A' + i);
-        if (exists(p)) e->source = L'A' + i;
+    // Même règle que le script 2 : le dossier Migration, sinon un disque avec \Windows et \Users
+    e->source = find_drive(drives, L"Migration\\utilisateur.txt");
+    e->export_trouve = e->source != 0;
+    if (!e->source) {
+        wchar_t w = find_drive(drives, L"Windows\\System32");
+        if (w) {
+            wchar_t p[MAX_PATH];
+            _snwprintf(p, MAX_PATH, L"%c:\\Users", w);
+            if (exists(p)) e->source = w;
+        }
     }
-    e->export_local = exists(L"C:\\Migration\\apps.json");
+    e->export_local = exists(L"C:\\Migration\\utilisateur.txt");
+    e->windows_recent = windows_installe_recemment();
     if (e->source) {
         wchar_t p[MAX_PATH];
         _snwprintf(p, MAX_PATH, L"%c:\\Program Files\\AxiSoftware", e->source);
@@ -146,7 +175,9 @@ static DWORD run_script(int id, const wchar_t *name, const wchar_t *args) {
     wcscat(ps, L"\\WindowsPowerShell\\v1.0\\powershell.exe");
     _snwprintf(cmd, 4096, L"\"%s\" -NoProfile -ExecutionPolicy Bypass -File \"%s\" %s", ps, path, args ? args : L"");
 
-    STARTUPINFOW si = { sizeof(si) };
+    STARTUPINFOW si;
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
     PROCESS_INFORMATION pi;
     DWORD code = 1;
     if (CreateProcessW(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
@@ -200,7 +231,8 @@ int wmain(void) {
     for (;;) {
         wchar_t choix[16], args[256], libelle[96];
         Etat e; detect(&e);
-        BOOL nouveau = e.source != 0;
+        BOOL ancien_ssd_branche = e.source != 0;
+        BOOL nouveau_probable = ancien_ssd_branche || e.windows_recent;
 
         clear_screen();
         color(C_TITLE);
@@ -208,25 +240,32 @@ int wmain(void) {
         say(L"   MIGRATION SSD   version %s\n", APP_VERSION);
         say(L"==============================================\n");
         color(C_NORMAL);
-        if (nouveau) {
+        if (ancien_ssd_branche) {
             say(L"Poste détecté : "); color(C_OK); say(L"NOUVEAU poste\n"); color(C_NORMAL);
             say(L"Ancien SSD    : "); color(C_OK); say(L"%c:\\", e.source); color(C_NORMAL);
             if (e.profil[0]) say(L"   profil « %s »", e.profil);
-            say(e.axisante ? L"   Axisanté trouvé\n" : L"   pas d'Axisanté\n");
+            say(L"%s\n", e.axisante ? L"   Axisanté trouvé" : L"   pas d'Axisanté");
+            if (!e.export_trouve) {
+                color(C_WARN); say(L"  Pas de dossier Migration sur ce disque : seules les options 3 et 4 sont utilisables.\n"); color(C_NORMAL);
+            }
         } else if (e.export_local) {
             say(L"Poste détecté : "); color(C_OK); say(L"ANCIEN poste"); color(C_NORMAL);
             say(L" (export déjà fait dans C:\\Migration)\n");
+        } else if (e.windows_recent) {
+            say(L"Poste détecté : "); color(C_WARN); say(L"probablement le NOUVEAU poste"); color(C_NORMAL);
+            say(L" (Windows installé il y a moins de 7 jours)\n");
+            say(L"  Branchez l'ancien SSD en USB puis appuyez sur Entrée pour relancer la détection.\n");
         } else {
-            say(L"Poste détecté : "); color(C_WARN); say(L"non identifié\n"); color(C_NORMAL);
-            say(L"  Ancien poste : lancez 1.  Nouveau poste : branchez l'ancien SSD puis appuyez sur Entrée.\n");
+            say(L"Poste détecté : "); color(C_OK); say(L"ANCIEN poste probable"); color(C_NORMAL);
+            say(L" (aucun export ni ancien SSD trouvé)\n");
         }
 
         say(L"\n  Sur l'ANCIEN poste (démarré sur l'ancien SSD) :\n");
-        item(L"1. Exporter (logiciels, Wi-Fi, imprimantes...)", !nouveau && !e.export_local);
+        item(L"1. Exporter (logiciels, Wi-Fi, imprimantes...)", !nouveau_probable && !e.export_local);
         say(L"\n  Sur le NOUVEAU poste (ancien SSD branché en USB) :\n");
-        item(L"2. Restauration complète", nouveau);
+        item(L"2. Restauration complète", ancien_ssd_branche && e.export_trouve);
         item(L"3. Axisanté seulement", FALSE);
-        if (nouveau) _snwprintf(libelle, 96, L"4. Raccourcis seulement (%c:\\ -> C:\\)", e.source);
+        if (ancien_ssd_branche) _snwprintf(libelle, 96, L"4. Raccourcis seulement (%c:\\ -> C:\\)", e.source);
         else         _snwprintf(libelle, 96, L"4. Raccourcis seulement (ancien SSD -> C:\\)");
         item(libelle, FALSE);
         say(L"\n    0. Quitter\n\nVotre choix : ");
@@ -234,7 +273,7 @@ int wmain(void) {
 
         switch (choix[0]) {
         case L'1':
-            if (nouveau && !confirm(L"\nCe poste semble être le NOUVEAU. Exporter quand même ?")) break;
+            if (nouveau_probable && !confirm(L"\nCe poste semble être le NOUVEAU. Exporter quand même ?")) break;
             say(L"\n");
             run_script(RES_EXPORT, L"1-export-ancien.ps1", L"");
             pause_key();

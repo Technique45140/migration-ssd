@@ -13,7 +13,7 @@ done
 mkdir -p dist
 printf '#define VER_COMMA %s,0\n#define VER_STR "%s"\n' "$(echo "$V" | tr . ,)" "$V" > dist/version.h
 x86_64-w64-mingw32-windres -I dist -I lanceur lanceur/res.rc -O coff -o dist/res.o
-x86_64-w64-mingw32-gcc -municode -O2 -s -static -Wall "-DAPP_VERSION=L\"$V\"" \
-  lanceur/migration.c dist/res.o -o dist/MigrationSSD.exe
+x86_64-w64-mingw32-gcc -municode -O2 -s -static -Wall -Wextra "-DAPP_VERSION=L\"$V\"" \
+  lanceur/migration.c dist/res.o -ladvapi32 -o dist/MigrationSSD.exe
 rm dist/res.o dist/version.h
 cd dist && sha256sum MigrationSSD.exe | tee MigrationSSD.exe.sha256

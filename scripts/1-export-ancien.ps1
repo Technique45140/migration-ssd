@@ -43,8 +43,8 @@ New-Item -ItemType Directory -Force "$out\wifi" | Out-Null
 
 Write-Host '1/5 Logiciels (winget)...'
 winget export -o "$out\apps.json" --accept-source-agreements | Out-Null
-if (-not (Test-Path "$out\apps.json")) {
-    $aReprendre += "Liste winget non créée (winget absent ou en erreur) : la restauration ne pourra pas réinstaller les logiciels automatiquement."
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$out\apps.json")) {
+    $aReprendre += "Export winget en erreur (code $LASTEXITCODE) : la restauration réinstallera ce qu'elle peut, le reste est dans logiciels.csv."
 }
 
 Write-Host '2/5 Liste complète des logiciels installés...'
@@ -76,14 +76,22 @@ $Version | Set-Content "$out\version.txt"
 
 Write-Host '5/5 BitLocker...'
 if (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue) {
-    Get-BitLockerVolume -ErrorAction SilentlyContinue |
-        Where-Object { $_.VolumeType -ne 'Removable' -and $_.VolumeStatus -ne 'FullyDecrypted' } |
-        ForEach-Object {
-            $key = ($_.KeyProtector | Where-Object KeyProtectorType -eq 'RecoveryPassword').RecoveryPassword
-            Write-Host "`nATTENTION : le volume $($_.MountPoint) est chiffré BitLocker. Branché en USB, il demandera cette clé :" -ForegroundColor Yellow
-            Write-Host "  $key" -ForegroundColor Yellow
-            Write-Host '  Notez-la ailleurs que sur ce disque (papier, téléphone).' -ForegroundColor Yellow
+    # Volumes FIXES uniquement (les clés USB BitLocker To Go ne font pas partie du SSD)
+    $fixes = @(Get-Volume | Where-Object { $_.DriveType -eq 'Fixed' -and $_.DriveLetter } | ForEach-Object { "$($_.DriveLetter):" })
+    foreach ($v in @(Get-BitLockerVolume -MountPoint $fixes -ErrorAction SilentlyContinue)) {
+        if ($v.VolumeStatus -eq 'FullyDecrypted') {
+            Write-Host "  $($v.MountPoint) non chiffré"
+            continue
         }
+        $key = ($v.KeyProtector | Where-Object KeyProtectorType -eq 'RecoveryPassword').RecoveryPassword
+        Write-Host "`nATTENTION : le volume $($v.MountPoint) est chiffré BitLocker. Branché en USB, il demandera cette clé :" -ForegroundColor Yellow
+        if ($key) { Write-Host "  $key" -ForegroundColor Yellow }
+        else {
+            Write-Host '  AUCUNE clé de récupération trouvée sur ce volume : désactivez BitLocker avant de changer de disque.' -ForegroundColor Red
+            $aReprendre += "Volume $($v.MountPoint) chiffré sans clé de récupération : désactiver BitLocker avant la migration."
+        }
+        Write-Host '  Notez-la ailleurs que sur ce disque (papier, téléphone).' -ForegroundColor Yellow
+    }
 } else {
     Write-Host '  BitLocker non disponible sur cette édition de Windows : rien à noter.'
 }

@@ -35,30 +35,43 @@ du 02/12/2026.
   s'arrête au lieu de boucler si la console n'est plus lisible ; l'écran est effacé sans
   passer par `cmd.exe`.
 - Option `-Source` : une lettre seule (`F`) est acceptée.
+- Les dossiers de l'utilisateur (Bureau, Documents, OneDrive…) sont résolus avec **ses**
+  variables d'environnement, jamais celles du compte administrateur.
+- L'ancien SSD est reconnu à son fichier `Migration\utilisateur.txt` (toujours écrit),
+  plus à `apps.json` : un export winget raté ne bloque plus la restauration.
+- Lanceur : si le dossier `Migration` a été supprimé, l'ancien SSD est encore reconnu à ses
+  dossiers `\Windows` et `\Users` (options 3 et 4), comme dans le script 2.
 
 ### Sécurité
 - La sauvegarde `C:\Sauvegarde-Axisante-…` est réservée aux Administrateurs et à SYSTEM
-  (données de santé).
-- En fin de restauration complète, proposition d'effacer le dossier `Migration` de l'ancien
-  SSD (mots de passe Wi-Fi en clair) en tapant `SUPPRIMER`.
+  (données de santé) ; si ces droits ne peuvent pas être posés, rien n'est sauvegardé ni remplacé.
+- En fin de restauration complète **sans point à reprendre**, proposition d'effacer le dossier
+  `Migration` de l'ancien SSD (mots de passe Wi-Fi en clair) en tapant `SUPPRIMER`.
 
 ### Ajouté
-- Lanceur : détection du poste (ancien / nouveau / non identifié), lettre de l'ancien SSD,
-  profil exporté et présence d'Axisanté affichés en tête ; action conseillée signalée ;
-  confirmation si l'on lance l'export sur ce qui semble être le nouveau poste.
+- Lanceur : détection du poste (ancien / nouveau), lettre de l'ancien SSD, profil exporté et
+  présence d'Axisanté affichés en tête ; un Windows installé depuis moins de 7 jours est
+  considéré comme le nouveau poste ; action conseillée signalée ; confirmation si l'on lance
+  l'export sur ce qui semble être le nouveau poste.
 - Lanceur : résultat affiché à la fin de chaque action (terminé / points à reprendre / erreur).
 - Scripts : récapitulatif final OK / À REPRENDRE et codes retour (0 OK, 2 à reprendre, 1 erreur).
-- Axisanté : confirmation `OUI` obligatoire avant de remplacer les fichiers (paramètre
-  `-Confirme` pour s'en passer).
-- Export : vérification de la création de la liste winget ; contrôle BitLocker de **tous**
-  les volumes fixes, et message clair sur les éditions sans BitLocker.
+- Axisanté : confirmation `OUI` obligatoire avant de remplacer les fichiers. Le paramètre
+  `-Confirme` (mode sans questions) s'en passe et ne propose pas non plus d'effacer `Migration`.
+- Export : contrôle du code retour de winget ; état BitLocker de **tous** les volumes fixes
+  (clés USB exclues), alerte si un volume chiffré n'a pas de clé de récupération, message clair
+  sur les éditions sans BitLocker.
+- Journal `migration-copie.log` : liste des fichiers copiés et en échec (plus seulement les totaux).
 - Raccourcis : signalement des épingles de barre des tâches corrigées (à réépingler si besoin).
 - Numéro de version affiché dans le lanceur, les scripts et les propriétés de l'exe ;
   `build.sh` vérifie que tout porte la même version et que les scripts ont le BOM UTF-8.
-- Fichier `version.txt` écrit dans `C:\Migration` à l'export.
+- Fichier `version.txt` écrit dans `C:\Migration` à l'export ; la restauration signale
+  si l'export a été fait avec une autre version.
+- README : procédure de publication d'une version, avertissement SmartScreen (exe non signé)
+  et empreinte SHA-256 livrée avec l'exe.
 
 ### Modifié
-- Dépôt Git, `README.md` et ce fichier de notes de version.
+- Dépôt Git, `README.md`, spécification `docs/audit-2026-12-02.md` et ce fichier de notes
+  de version.
 
 ## [0.5.0] — 2026-12-02
 
