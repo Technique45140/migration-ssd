@@ -42,9 +42,15 @@ namespace MigrationSSD
             var e = new Etat();
             var lettres = DriveInfo.GetDrives().Where(d => d.IsReady && d.Name[0] != 'C')
                                    .Select(d => d.Name[0]).ToList();
-            if (forcee != '\0') lettres.Insert(0, forcee);
-            foreach (char l in lettres)
-                if (File.Exists(l + @":\Migration\utilisateur.txt")) { e.Source = l; e.ExportTrouve = true; break; }
+            if (forcee != '\0')
+            {
+                // Disque choisi dans la liste : on le prend tel quel, même sans export
+                e.Source = forcee;
+                e.ExportTrouve = File.Exists(forcee + @":\Migration\utilisateur.txt");
+            }
+            if (e.Source == '\0')
+                foreach (char l in lettres)
+                    if (File.Exists(l + @":\Migration\utilisateur.txt")) { e.Source = l; e.ExportTrouve = true; break; }
             if (e.Source == '\0')
                 foreach (char l in lettres)
                     if (Directory.Exists(l + @":\Windows\System32") && Directory.Exists(l + @":\Users")) { e.Source = l; break; }
@@ -104,6 +110,10 @@ namespace MigrationSSD
         Etat etat;
         Process processus;
         string rapport, dossierMigration, fichierResultat, dossierTemp, journalCopies;
+        char sourcePrecedente = '\0';
+        // Dernière exécution, pour la relancer avec -IgnorerEspace si l'espace manque
+        string dernierScript, derniersArgs; int dernierNbEtapes;
+        bool derniereRestaurationComplete;   // Logiciels, Wi-Fi et Imprimantes faits : le dossier Migration a servi
 
         public Fenetre()
         {
@@ -134,7 +144,8 @@ namespace MigrationSSD
             // État du poste
             var bandeau = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(243, 243, 243), Padding = new Padding(12), AutoSize = true, Margin = new Padding(0, 0, 0, 10) };
             lblPoste = new Label { AutoSize = true, Font = new Font(Font.FontFamily, 13f, FontStyle.Bold), Dock = DockStyle.Top };
-            lblDetail = new Label { AutoSize = true, Dock = DockStyle.Top, ForeColor = Color.FromArgb(70, 70, 70), Padding = new Padding(0, 4, 0, 0), MaximumSize = new Size(760, 0) };
+            lblDetail = new Label { AutoSize = true, Dock = DockStyle.Top, ForeColor = Color.FromArgb(70, 70, 70), Padding = new Padding(0, 4, 0, 0), MaximumSize = new Size(700, 0) };
+            Resize += (s, e) => lblDetail.MaximumSize = new Size(Math.Max(200, ClientSize.Width - 70), 0);
             bandeau.Controls.Add(lblDetail); bandeau.Controls.Add(lblPoste);
             racine.Controls.Add(bandeau);
 
@@ -170,7 +181,7 @@ namespace MigrationSSD
             for (int i = 0; i < Etapes.GetLength(0); i++)
             {
                 var c = new CheckBox { Text = Etapes[i, 1], Tag = Etapes[i, 0], Checked = true, AutoSize = true, Margin = new Padding(3, 3, 3, 3) };
-                c.CheckedChanged += (s, e) => LibelleBouton();
+                c.CheckedChanged += (s, e) => MajBoutonRestaurer();
                 cases.Add(c); grille.Controls.Add(c);
             }
             groupe.Controls.Add(grille);
@@ -235,6 +246,8 @@ namespace MigrationSSD
             else
                 Poste("Ancien poste probable", Vert, "Aucun export ni ancien SSD trouvé. Sur l'ancien poste, cliquez sur « Exporter cet ancien poste ».");
 
+            bool autreDisque = etat.Source != sourcePrecedente;
+            sourcePrecedente = etat.Source;
             for (int i = 0; i < cases.Count; i++)
             {
                 bool besoinMigration = Etapes[i, 2] == "1";
@@ -242,11 +255,11 @@ namespace MigrationSSD
                 if ((string)cases[i].Tag == "Axisante" && !etat.Axisante) dispo = false;
                 cases[i].Enabled = dispo && processus == null;
                 if (!dispo) cases[i].Checked = false;
-                else if (!cases[i].Checked && (string)cases[i].Tag != "Axisante") cases[i].Checked = true;
+                else if (autreDisque) cases[i].Checked = true;   // nouveau disque : tout coché ; sinon on garde les choix
             }
             btnExporter.Text = nouveauProbable ? "Exporter (ancien poste seulement)" : "Exporter cet ancien poste";
             btnExporter.Font = new Font(Font, nouveauProbable ? FontStyle.Regular : FontStyle.Bold);
-            LibelleBouton();
+            MajBoutonRestaurer();
         }
 
         void Poste(string titre, Color couleur, string detail)
@@ -256,7 +269,7 @@ namespace MigrationSSD
             lblDetail.Text = detail;
         }
 
-        void LibelleBouton()
+        void MajBoutonRestaurer()
         {
             var actives = cases.Where(c => c.Enabled).ToList();
             int cochees = actives.Count(c => c.Checked);
@@ -278,6 +291,7 @@ namespace MigrationSSD
                 if (r != DialogResult.Yes) return;
             }
             string args = string.Format("-Source '{0}:\\' -Etapes '{1}' -Confirme", etat.Source, string.Join(",", choisies));
+            derniereRestaurationComplete = choisies.Contains("Logiciels") && choisies.Contains("Wifi") && choisies.Contains("Imprimantes");
             Lancer("2-restaurer-nouveau.ps1", args, choisies.Count);
         }
 
@@ -287,11 +301,13 @@ namespace MigrationSSD
                 MessageBox.Show(this, "Ce poste semble être le NOUVEAU poste. L'export se fait sur l'ANCIEN poste.\n\nExporter quand même ?",
                     "Export", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 return;
+            derniereRestaurationComplete = false;
             Lancer("1-export-ancien.ps1", "", 5);
         }
 
         void Lancer(string script, string args, int nbEtapes)
         {
+            dernierScript = script; derniersArgs = args; dernierNbEtapes = nbEtapes;
             dossierTemp = Path.Combine(Path.GetTempPath(), "MigrationSSD-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(dossierTemp);
             string chemin = Path.Combine(dossierTemp, script);
@@ -306,7 +322,8 @@ namespace MigrationSSD
                 s.CopyTo(f);
             }
             fichierResultat = Path.Combine(dossierTemp, "resultat.txt");
-            if (script.StartsWith("2")) args += " -Resultat '" + fichierResultat.Replace("'", "''") + "'";
+            bool restauration = script.StartsWith("2-");
+            if (restauration) args += " -Resultat '" + fichierResultat.Replace("'", "''") + "'";
 
             string commande = "[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false); " +
                               "& '" + chemin.Replace("'", "''") + "' " + args + "; exit $LASTEXITCODE";
@@ -340,25 +357,28 @@ namespace MigrationSSD
             }
         }
 
-        static readonly Regex ReEtape = new Regex(@"^(?:Étape )?(\d+)/(\d+)\s*:?\s*(.*)$");
+        // « Étape 3/8 : Fichiers » (restauration) ou « 3/5 Imprimantes... » (export)
+        static readonly Regex ReEtape = new Regex(@"^(?:Étape (\d{1,2})/(\d{1,2}) : |(\d)/(\d) )(.*)$");
 
         void Ligne(string texte, bool erreur)
         {
             journal.AppendText((erreur ? "! " : "") + texte + Environment.NewLine);
             var m = ReEtape.Match(texte.Trim());
-            if (m.Success)
+            int n, total;
+            if (m.Success &&
+                int.TryParse(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[3].Value, out n) &&
+                int.TryParse(m.Groups[2].Success ? m.Groups[2].Value : m.Groups[4].Value, out total) && total > 0)
             {
-                int n = int.Parse(m.Groups[1].Value), total = int.Parse(m.Groups[2].Value);
-                barre.Maximum = Math.Max(1, total);
-                barre.Value = Math.Min(barre.Maximum, Math.Max(0, n - 1));
-                lblEtape.Text = string.Format("Étape {0} sur {1} : {2}", n, total, m.Groups[3].Value.TrimEnd('.'));
+                barre.Maximum = total;
+                barre.Value = Math.Min(total, Math.Max(0, n - 1));
+                lblEtape.Text = string.Format("Étape {0} sur {1} : {2}", n, total, m.Groups[5].Value.TrimEnd('.'));
             }
         }
 
         void Fin()
         {
             int code = 1;
-            try { code = processus.ExitCode; } catch { }
+            try { processus.WaitForExit(); code = processus.ExitCode; } catch { }   // vide aussi la sortie asynchrone
             processus.Dispose(); processus = null;
             barre.Value = barre.Maximum;
             Verrouiller(false);
@@ -385,8 +405,17 @@ namespace MigrationSSD
 
             btnRapport.Enabled = rapport != null && File.Exists(rapport);
             btnJournal.Enabled = journalCopies != null && File.Exists(journalCopies);
-            btnSupprimer.Enabled = code == 0 && dossierMigration != null && Directory.Exists(dossierMigration);
-            Actualiser(etat.Source);
+            // Effacement proposé seulement si tout est OK et que tout ce qui lit Migration a été restauré
+            btnSupprimer.Enabled = code == 0 && derniereRestaurationComplete && dossierMigration != null && Directory.Exists(dossierMigration);
+
+            string manque = lignesKo.FirstOrDefault(k => k.Contains("Espace insuffisant"));
+            if (code == 1 && manque != null &&
+                MessageBox.Show(this, manque + "\n\nContinuer quand même ? Le disque risque de se remplir pendant la copie.",
+                    "Espace disque", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+            {
+                Lancer(dernierScript, derniersArgs + " -IgnorerEspace", dernierNbEtapes);
+                return;
+            }
             if (btnRapport.Enabled && code != 1) Ouvrir(rapport);
         }
 
@@ -394,10 +423,10 @@ namespace MigrationSSD
 
         void Verrouiller(bool occupe)
         {
-            foreach (var c in cases) c.Enabled = !occupe && c.Enabled;
             cmbSource.Enabled = btnActualiser.Enabled = btnExporter.Enabled = !occupe;
             UseWaitCursor = occupe;
-            if (occupe) btnRestaurer.Enabled = false; else LibelleBouton();
+            if (occupe) { foreach (var c in cases) c.Enabled = false; btnRestaurer.Enabled = false; }
+            else Actualiser(etat.Source);   // réactive les cases selon le disque, en gardant les choix
         }
 
         void SupprimerMigration()
@@ -421,9 +450,10 @@ namespace MigrationSSD
         void Fermeture(object s, FormClosingEventArgs e)
         {
             if (processus == null) return;
-            if (MessageBox.Show(this, "Une opération est en cours. L'interrompre peut laisser une copie incomplète.\n\nQuitter quand même ?",
-                    "Migration en cours", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-                e.Cancel = true;
+            // Fermer couperait la sortie du script en pleine copie (Axisanté compris) : on attend la fin
+            MessageBox.Show(this, "Une opération est en cours. Attendez qu'elle se termine avant de fermer la fenêtre.",
+                "Migration en cours", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            e.Cancel = true;
         }
     }
 }

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Compile dist/MigrationSSD.exe (console, C, MinGW : paquet gcc-mingw-w64-x86-64)
-# et dist/MigrationSSD-Assistant.exe (fenêtre, C# WinForms .NET Framework 4, Mono : paquet mono-mcs).
+# et dist/MigrationSSD-Assistant.exe (fenêtre, C# WinForms .NET Framework 4, Mono : paquets mono-mcs et libmono-system-windows-forms4.0-cil).
 # La version vient du fichier VERSION ; les scripts doivent porter la même.
 set -e
 cd "$(dirname "$0")"

@@ -43,7 +43,7 @@ Set-ExecutionPolicy -Scope Process Bypass -Force
 | `scripts/2-restaurer-nouveau.ps1` | Restauration sur le nouveau poste (options décrites en tête du fichier : `-Etapes`, `-Source`, `-Utilisateur`, `-Confirme`, `-IgnorerEspace`, `-ForcerVersionAxisante`, `-Rapport`…) |
 | `lanceur/` | Source du lanceur console `MigrationSSD.exe` (C, MinGW) |
 | `assistant/` | Source de l'assistant fenêtré `MigrationSSD-Assistant.exe` (C# WinForms, .NET Framework 4) |
-| `build.sh` | Compile les deux exe et `dist/SHA256SUMS.txt` (paquets `gcc-mingw-w64-x86-64` et `mono-mcs`) |
+| `build.sh` | Compile les deux exe et `dist/SHA256SUMS.txt` (paquets `gcc-mingw-w64-x86-64`, `mono-mcs` et `libmono-system-windows-forms4.0-cil`) |
 | `docs/` | Audit et spécifications des versions |
 | `VERSION` | Numéro de version en cours |
 | `CHANGELOG.md` | Notes de version |

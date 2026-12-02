@@ -20,7 +20,10 @@ Chaque version publiée est marquée d'une étiquette Git (`v1.0.0`…). Les ver
   l'ancien SSD dans une liste, bouton « Tout restaurer », une case par étape, barre de
   progression, journal en direct, résultat final, boutons « Ouvrir le rapport », « Ouvrir le
   journal des copies » et « Effacer le dossier Migration » (proposé seulement si tout est OK).
-  Confirmation dans une fenêtre avant Axisanté. Le lanceur console reste disponible.
+  Confirmation dans une fenêtre avant Axisanté ; si l'espace disque manque, la fenêtre propose
+  de continuer quand même. La fenêtre ne se ferme pas pendant une opération. L'effacement du
+  dossier Migration n'est proposé qu'après une restauration réussie comprenant les logiciels,
+  le Wi-Fi et les imprimantes. Le lanceur console reste disponible.
 - **Rapport de migration** HTML sur le Bureau de l'utilisateur (`Rapport migration
   AAAA-MM-JJ HHmm.html`) : poste, utilisateur, compte administrateur utilisé, espace disque,
   résultat par étape, vérification des copies, versions d'Axisanté, logiciels de l'ancien poste
@@ -42,7 +45,8 @@ Chaque version publiée est marquée d'une étiquette Git (`v1.0.0`…). Les ver
 - **Version d'Axisanté** comparée automatiquement (versions des programmes des dossiers
   AxiSoftware des deux disques) : copie refusée si elles diffèrent, si Axisanté n'est pas
   installé sur le nouveau poste ou si la comparaison est impossible
-  (`-ForcerVersionAxisante` pour passer outre).
+  (`-ForcerVersionAxisante` pour passer outre, en ligne de commande seulement). Également
+  refusée si l'ancien SSD n'a que les données (`ProgramData`) sans le programme.
 - Script 2 : choix des étapes avec `-Etapes` (`Logiciels, Wifi, Fichiers, Firefox, AppData,
   Imprimantes, Axisante, Raccourcis`), `-Rapport` pour choisir l'emplacement du rapport,
   `-Resultat` pour un récapitulatif lisible par programme.

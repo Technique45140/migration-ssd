@@ -500,6 +500,10 @@ try {
 
         # Versions : le nouveau poste doit avoir la même version installée
         $versionsOk = $true; $ecarts = @()
+        if ($axi -and -not @($axi | Where-Object Programme)) {
+            # Seulement des données (ProgramData) : impossible de comparer les versions du programme
+            $versionsOk = $false; $ecarts += "pas de dossier AxiSoftware dans Program Files sur l'ancien SSD : versions non vérifiables"
+        }
         foreach ($a in @($axi | Where-Object Programme)) {
             $vAncien = Get-VersionsExe $a.Src
             $vNouveau = Get-VersionsExe $a.Dst
