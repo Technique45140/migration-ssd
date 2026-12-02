@@ -1,11 +1,57 @@
-#Requires -RunAsAdministrator
-# A lancer sur le NOUVEAU Windows, ancien SSD branché via le boîtier USB.
-# Optionnel : -Source 'E:\'        si la détection automatique échoue.
-# Optionnel : -AxisanteSeulement    pour ne faire que la récupération Axisanté (étape 4).
-# Optionnel : -RaccourcisSeulement  pour ne faire que la correction des raccourcis (étape 5).
-param([string]$Source, [switch]$AxisanteSeulement, [switch]$RaccourcisSeulement)
+﻿#Requires -RunAsAdministrator
+# Migration SSD - étape 2 : à lancer sur le NOUVEAU Windows, ancien SSD branché via le boîtier USB.
+# Optionnel : -Source 'E:\'         si la détection automatique de l'ancien SSD échoue.
+# Optionnel : -Utilisateur 'nom'     si la détection de l'utilisateur connecté se trompe.
+# Optionnel : -AxisanteSeulement     pour ne faire que la récupération Axisanté (étape 4).
+# Optionnel : -RaccourcisSeulement   pour ne faire que la correction des raccourcis (étape 5).
+# Optionnel : -Confirme              pour ne pas demander « OUI » avant l'étape Axisanté.
+# Code retour : 0 = tout est OK, 2 = terminé avec des points à reprendre, 1 = arrêt sur erreur.
+param([string]$Source, [string]$Utilisateur, [switch]$AxisanteSeulement, [switch]$RaccourcisSeulement, [switch]$Confirme)
 
+$Version = '1.0.0'
 $toutFaire = -not ($AxisanteSeulement -or $RaccourcisSeulement)
+$recap = New-Object System.Collections.Generic.List[object]
+function Noter([string]$etape, [bool]$ok, [string]$detail) {
+    $recap.Add([pscustomobject]@{ Etape = $etape; OK = $ok; Detail = $detail })
+}
+
+# Utilisateur réellement connecté (propriétaire de l'Explorateur dans cette session),
+# et pas le compte qui a validé l'élévation administrateur.
+function Get-UtilisateurCible([string]$Nom) {
+    $domaine = $null
+    if (-not $Nom) {
+        $session = (Get-Process -Id $PID).SessionId
+        $explorer = Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" |
+            Where-Object SessionId -eq $session | Select-Object -First 1
+        if ($explorer) {
+            $o = Invoke-CimMethod -InputObject $explorer -MethodName GetOwner
+            if ($o.ReturnValue -eq 0) { $Nom = $o.User; $domaine = $o.Domain }
+        }
+        if (-not $Nom) { $Nom = $env:USERNAME }
+    }
+    $sid = $null
+    try {
+        $compte = if ($domaine) { "$domaine\$Nom" } else { $Nom }
+        $sid = (New-Object Security.Principal.NTAccount($compte)).Translate([Security.Principal.SecurityIdentifier]).Value
+    } catch { }
+    $profil = if ($sid) { (Get-CimInstance Win32_UserProfile -Filter "SID='$sid'").LocalPath }
+    if (-not $profil) { $profil = Join-Path (Split-Path $env:USERPROFILE) $Nom }
+    [pscustomobject]@{ Nom = $Nom; Sid = $sid; Profil = $profil }
+}
+
+# Dossier connu de l'utilisateur cible (suit une redirection OneDrive), lu dans SA ruche.
+function Get-DossierUtilisateur([string]$valeur, [string]$defaut) {
+    $chemin = $null
+    if ($cible.Sid) {
+        $cle = Get-Item "Registry::HKEY_USERS\$($cible.Sid)\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders" -ErrorAction SilentlyContinue
+        if ($cle) { $chemin = $cle.GetValue($valeur, $null, 'DoNotExpandEnvironmentNames') }
+    }
+    if (-not $chemin) { return Join-Path $cible.Profil $defaut }
+    $chemin = $chemin -ireplace '%USERPROFILE%', $cible.Profil.Replace('$', '$$')
+    return [Environment]::ExpandEnvironmentVariables($chemin)
+}
+
+Write-Host "Migration SSD $Version - restauration sur le nouveau poste" -ForegroundColor Cyan
 
 if (-not $Source) {
     $Source = Get-PSDrive -PSProvider FileSystem |
@@ -19,64 +65,81 @@ if (-not $Source -and -not $toutFaire) {
         Select-Object -First 1 -ExpandProperty Root
 }
 if (-not $Source) { throw "Ancien SSD introuvable (pas de dossier Migration). Est-il branché et déverrouillé (BitLocker) ?" }
-$Source = $Source.TrimEnd('\') + '\'
-Write-Host "Ancien SSD : $Source" -ForegroundColor Cyan
+$Source = $Source.TrimEnd('\')
+if ($Source -notmatch ':$') { $Source += ':' }
+$Source += '\'
 
+$cible = Get-UtilisateurCible $Utilisateur
 $mig = Join-Path $Source 'Migration'
-$oldUser = if (Test-Path "$mig\utilisateur.txt") { (Get-Content "$mig\utilisateur.txt").Trim() } else { $env:USERNAME }
+$oldUser = if (Test-Path "$mig\utilisateur.txt") { (Get-Content "$mig\utilisateur.txt" | Select-Object -First 1).Trim() } else { Split-Path $cible.Profil -Leaf }
 $oldProfile = Join-Path $Source "Users\$oldUser"
-$log = Join-Path $env:USERPROFILE 'migration-copie.log'
+$log = Join-Path $cible.Profil 'migration-copie.log'
+$appDataCible = Get-DossierUtilisateur 'AppData' 'AppData\Roaming'
+
+Write-Host "Ancien SSD  : $Source  (profil $oldUser)" -ForegroundColor Cyan
+Write-Host "Utilisateur : $($cible.Nom)  (profil $($cible.Profil))" -ForegroundColor Cyan
+if ($cible.Nom -ne $env:USERNAME) {
+    Write-Host "  Élévation faite avec le compte $env:USERNAME : les fichiers vont bien dans le profil de $($cible.Nom)." -ForegroundColor Yellow
+}
 
 if ($toutFaire) {
-    if (-not (Test-Path $oldProfile)) { throw "Profil introuvable : $oldProfile" }
-    Write-Host "Profil source : $oldProfile" -ForegroundColor Cyan
+    if (-not (Test-Path $oldProfile)) { throw "Profil introuvable sur l'ancien SSD : $oldProfile" }
 
     Write-Host '1/5 Réinstallation des logiciels (long)...'
     winget import -i "$mig\apps.json" --accept-package-agreements --accept-source-agreements --ignore-unavailable
+    if ($LASTEXITCODE -eq 0) { Noter 'Logiciels' $true 'réinstallés' }
+    else { Noter 'Logiciels' $false "certains n'ont pas pu être installés : comparer avec $mig\logiciels.csv" }
+    if ($cible.Nom -ne $env:USERNAME) {
+        Noter 'Logiciels' $false "installés depuis le compte $env:USERNAME : un logiciel installé « pour l'utilisateur seulement » peut manquer à $($cible.Nom)"
+    }
 
     Write-Host '2/5 Profils Wi-Fi...'
-    Get-ChildItem "$mig\wifi\*.xml" | ForEach-Object { netsh wlan add profile filename="$($_.FullName)" user=all | Out-Null }
+    $nbWifi = 0; $koWifi = 0
+    Get-ChildItem "$mig\wifi\*.xml" -ErrorAction SilentlyContinue | ForEach-Object {
+        netsh wlan add profile filename="$($_.FullName)" user=all | Out-Null
+        if ($LASTEXITCODE -eq 0) { $nbWifi++ } else { $koWifi++ }
+    }
+    Noter 'Wi-Fi' ($koWifi -eq 0) "$nbWifi profil(s) ajouté(s)$(if ($koWifi) { ", $koWifi en échec" })"
 
     Write-Host '3/5 Copie des fichiers utilisateur...'
-    # Destination via GetFolderPath : suit une éventuelle redirection vers OneDrive
-    $dossiers = @{
-        Desktop   = [Environment]::GetFolderPath('Desktop')
-        Documents = [Environment]::GetFolderPath('MyDocuments')
-        Pictures  = [Environment]::GetFolderPath('MyPictures')
-        Music     = [Environment]::GetFolderPath('MyMusic')
-        Videos    = [Environment]::GetFolderPath('MyVideos')
-        Favorites = [Environment]::GetFolderPath('Favorites')
-        Downloads = Join-Path $env:USERPROFILE 'Downloads'
+    $dossiers = [ordered]@{
+        Desktop   = Get-DossierUtilisateur 'Desktop'     'Desktop'
+        Documents = Get-DossierUtilisateur 'Personal'    'Documents'
+        Pictures  = Get-DossierUtilisateur 'My Pictures' 'Pictures'
+        Music     = Get-DossierUtilisateur 'My Music'    'Music'
+        Videos    = Get-DossierUtilisateur 'My Video'    'Videos'
+        Favorites = Get-DossierUtilisateur 'Favorites'   'Favorites'
+        Downloads = Get-DossierUtilisateur '{374DE290-123F-4565-9164-39C4925E467B}' 'Downloads'
     }
     foreach ($d in $dossiers.Keys) {
         $src = Join-Path $oldProfile $d
         if (-not (Test-Path $src)) { continue }
         # /XC /XN /XO : n'écrase jamais un fichier déjà présent sur le nouveau disque
         robocopy $src $dossiers[$d] /E /XJ /XC /XN /XO /R:1 /W:1 /NP /NFL /NDL /LOG+:$log | Out-Null
-        $etat = if ($LASTEXITCODE -lt 8) { 'OK' } else { "ERREURS (voir $log)" }
-        Write-Host ("  {0,-10} {1}" -f $d, $etat)
+        $ok = $LASTEXITCODE -lt 8
+        Write-Host ("  {0,-10} {1}" -f $d, $(if ($ok) { 'OK' } else { "ERREURS (voir $log)" }))
+        Noter "Fichiers $d" $ok $(if ($ok) { "-> $($dossiers[$d])" } else { "erreurs de copie, voir $log" })
     }
 
     # Firefox : le profil (mots de passe, favoris) se déplace tel quel, contrairement à Chrome/Edge
     $ffOld = Join-Path $oldProfile 'AppData\Roaming\Mozilla\Firefox'
-    $ffNew = Join-Path $env:APPDATA 'Mozilla\Firefox'
+    $ffNew = Join-Path $appDataCible 'Mozilla\Firefox'
     if (Test-Path $ffOld) {
         if (Test-Path "$ffNew\profiles.ini") {
-            Write-Host "  Firefox    IGNORÉ : un profil existe déjà sur le nouveau PC. Supprimez $ffNew (Firefox fermé) et relancez." -ForegroundColor Yellow
+            Noter 'Firefox' $false "ignoré : un profil existe déjà. Supprimez $ffNew (Firefox fermé) et relancez."
         } else {
             robocopy $ffOld $ffNew /E /XJ /R:1 /W:1 /NP /NFL /NDL /LOG+:$log | Out-Null
-            Write-Host ("  {0,-10} {1}" -f 'Firefox', $(if ($LASTEXITCODE -lt 8) { 'OK (mots de passe + favoris)' } else { "ERREURS (voir $log)" }))
+            Noter 'Firefox' ($LASTEXITCODE -lt 8) $(if ($LASTEXITCODE -lt 8) { 'mots de passe et favoris copiés' } else { "erreurs, voir $log" })
         }
     }
 
     # AppData : copié À CÔTÉ (pas fusionné) pour ne pas réimporter les soucis de l'ancien Windows.
-    # On y pioche les réglages d'une appli au besoin (appli fermée, copier son sous-dossier).
     $adOld = Join-Path $oldProfile 'AppData'
-    $adNew = Join-Path $env:USERPROFILE 'Ancien-AppData'
+    $adNew = Join-Path $cible.Profil 'Ancien-AppData'
     if (Test-Path $adOld) {
         robocopy $adOld $adNew /E /XJ /R:0 /W:0 /NP /NFL /NDL /LOG+:$log `
             /XD Temp Cache Caches 'Code Cache' GPUCache INetCache CrashDumps | Out-Null
-        Write-Host ("  {0,-10} {1}" -f 'AppData', $(if ($LASTEXITCODE -lt 8) { "OK -> $adNew" } else { "ERREURS (voir $log)" }))
+        Noter 'Ancien AppData' ($LASTEXITCODE -lt 8) $(if ($LASTEXITCODE -lt 8) { "-> $adNew" } else { "erreurs, voir $log" })
     }
 }
 
@@ -85,11 +148,8 @@ if ($toutFaire) {
 #   <ancien>\Program Files\AxiSoftware        -> C:\Program Files\AxiSoftware
 #   <ancien>\Program Files (x86)\AxiSoftware  -> C:\Program Files (x86)\AxiSoftware
 #   <ancien>\ProgramData\Axi*                 -> C:\ProgramData\Axi*
-# ("Programmes" dans l'Explorateur français = "Program Files" sur le disque.)
-# Seuls les dossiers Axi* de ProgramData sont copiés : copier tout ProgramData
-# réimporterait les réglages de l'ancien Windows (Defender, pilotes, caches...).
-# Les fichiers de l'ancien poste REMPLACENT ceux du nouveau ; le contenu actuel
-# du nouveau poste est d'abord sauvegardé dans C:\Sauvegarde-Axisante-<date>.
+# Seuls les dossiers Axi* de ProgramData sont copiés. Les fichiers de l'ancien poste
+# REMPLACENT ceux du nouveau, après sauvegarde vérifiée du contenu actuel.
 # ---------------------------------------------------------------------------
 if ($toutFaire -or $AxisanteSeulement) {
     Write-Host '4/5 Axisanté...'
@@ -101,39 +161,60 @@ if ($toutFaire -or $AxisanteSeulement) {
     Get-ChildItem (Join-Path $Source 'ProgramData') -Directory -Filter 'Axi*' -Force -ErrorAction SilentlyContinue |
         ForEach-Object { $axi += [pscustomobject]@{ Src = $_.FullName; Dst = "C:\ProgramData\$($_.Name)" } }
 
+    $ouvert = Get-Process -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like 'Axisant*' -or ($_.Path -and $_.Path -like '*\AxiSoftware\*') }
+
     if (-not $axi) {
         Write-Host '  Axisanté non trouvé sur l''ancien SSD : étape ignorée.'
-    } elseif (Get-Process | Where-Object { $_.Name -like 'Axi*' -or ($_.Path -and $_.Path -like '*\AxiSoftware\*') }) {
-        Write-Host '  ARRÊT : Axisanté est ouvert sur ce poste. Fermez-le puis relancez avec -AxisanteSeulement.' -ForegroundColor Red
+    } elseif ($ouvert) {
+        Noter 'Axisanté' $false 'non fait : Axisanté est ouvert. Fermez-le puis relancez avec -AxisanteSeulement.'
     } else {
-        # Services Axisanté éventuels (moteur de base de données...) : arrêtés pendant la copie
-        $services = Get-CimInstance Win32_Service |
-            Where-Object { $_.State -eq 'Running' -and ($_.Name -like 'Axi*' -or $_.DisplayName -like '*Axi*' -or $_.PathName -like '*AxiSoftware*') }
-        $services | ForEach-Object { Write-Host "  Arrêt du service $($_.Name)"; Stop-Service -Name $_.Name -Force -ErrorAction SilentlyContinue }
+        Write-Host '  Dossiers qui vont REMPLACER ceux du nouveau poste :' -ForegroundColor Yellow
+        $axi | ForEach-Object { Write-Host "    $($_.Src)  ->  $($_.Dst)" -ForegroundColor Yellow }
+        Write-Host '  Le nouveau poste doit avoir la MÊME version d''Axisanté que l''ancien.' -ForegroundColor Yellow
+        $reponse = if ($Confirme) { 'OUI' } else { Read-Host '  Tapez OUI pour continuer' }
+        if ($reponse -cne 'OUI') {
+            Noter 'Axisanté' $false 'annulé à la demande'
+        } else {
+            # Services Axisanté seulement (exécutable dans AxiSoftware ou nom explicite)
+            $services = @(Get-CimInstance Win32_Service | Where-Object {
+                $_.State -eq 'Running' -and ($_.PathName -like '*\AxiSoftware\*' -or $_.Name -like 'Axisant*' -or $_.DisplayName -like '*Axisant*')
+            })
+            $services | ForEach-Object { Write-Host "  Arrêt du service $($_.Name)"; Stop-Service -Name $_.Name -Force -ErrorAction SilentlyContinue }
 
-        $sauvegardeAxi = "C:\Sauvegarde-Axisante-$(Get-Date -Format 'yyyyMMdd-HHmm')"
-        foreach ($a in $axi) {
-            if (Test-Path $a.Dst) {
-                $bk = Join-Path $sauvegardeAxi ($a.Dst.Substring(3))
-                robocopy $a.Dst $bk /E /XJ /R:1 /W:1 /NP /NFL /NDL /LOG+:$log | Out-Null
+            # Sauvegarde réservée aux Administrateurs et à SYSTEM (données de santé)
+            $sauvegardeAxi = "C:\Sauvegarde-Axisante-$(Get-Date -Format 'yyyyMMdd-HHmm')"
+            New-Item -ItemType Directory -Force -Path $sauvegardeAxi | Out-Null
+            icacls $sauvegardeAxi /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' | Out-Null
+
+            $sauvegardeOk = $true
+            foreach ($a in $axi) {
+                if (-not (Test-Path $a.Dst)) { continue }
+                robocopy $a.Dst (Join-Path $sauvegardeAxi $a.Dst.Substring(3)) /E /XJ /R:1 /W:1 /NP /NFL /NDL /LOG+:$log | Out-Null
+                if ($LASTEXITCODE -ge 8) { $sauvegardeOk = $false }
             }
-            # /COPY:DATS : conserve aussi les droits d'accès des dossiers Axisanté
-            robocopy $a.Src $a.Dst /E /XJ /COPY:DATS /R:1 /W:1 /NP /NFL /NDL /LOG+:$log | Out-Null
-            $etat = if ($LASTEXITCODE -lt 8) { 'OK' } else { "ERREURS (voir $log)" }
-            Write-Host ("  {0}  ->  {1}  : {2}" -f $a.Src, $a.Dst, $etat)
-        }
-        if (Test-Path $sauvegardeAxi) { Write-Host "  Ancien contenu du nouveau poste sauvegardé dans $sauvegardeAxi" }
 
-        $services | ForEach-Object { Start-Service -Name $_.Name -ErrorAction SilentlyContinue }
-        Write-Host '  Ouvrez Axisanté et vérifiez les dossiers patients récents avant de rendre le poste.' -ForegroundColor Yellow
+            if (-not $sauvegardeOk) {
+                Noter 'Axisanté' $false "ARRÊTÉ : la sauvegarde du nouveau poste a échoué (voir $log). Rien n'a été remplacé."
+            } else {
+                $toutOk = $true
+                foreach ($a in $axi) {
+                    # /COPY:DAT : les fichiers prennent les droits du dossier du nouveau poste
+                    # (posés par l'installeur Axisanté), pas ceux des comptes de l'ancien Windows.
+                    robocopy $a.Src $a.Dst /E /XJ /COPY:DAT /R:1 /W:1 /NP /NFL /NDL /LOG+:$log | Out-Null
+                    $ok = $LASTEXITCODE -lt 8
+                    if (-not $ok) { $toutOk = $false }
+                    Write-Host ("  {0}  ->  {1}  : {2}" -f $a.Src, $a.Dst, $(if ($ok) { 'OK' } else { 'ERREURS' }))
+                }
+                Noter 'Axisanté' $toutOk $(if ($toutOk) { "copié ; ancien contenu du nouveau poste dans $sauvegardeAxi. Vérifiez les derniers dossiers patients." } else { "erreurs de copie, voir $log ; sauvegarde dans $sauvegardeAxi" })
+            }
+            $services | ForEach-Object { Start-Service -Name $_.Name -ErrorAction SilentlyContinue }
+        }
     }
 }
 
 # ---------------------------------------------------------------------------
 # 5/5 Raccourcis : tout doit pointer vers C:\, plus rien vers l'ancien SSD.
-# Les raccourcis copiés visent l'ancien C:\ ; quand la cible manque, Windows
-# les "répare" vers l'ancien SSD ($Source). On les ramène sur C:\, et on adapte
-# C:\Users\<ancien nom> si le nom d'utilisateur a changé.
 # ---------------------------------------------------------------------------
 if ($toutFaire -or $RaccourcisSeulement) {
     Write-Host "5/5 Raccourcis (redirection de $Source vers C:\)..."
@@ -144,34 +225,35 @@ if ($toutFaire -or $RaccourcisSeulement) {
         elseif ($chemin.StartsWith('C:\', 'OrdinalIgnoreCase')) { $reste = $chemin.Substring(3) }
         else { return $chemin }
         $prefixe = "Users\$oldUser"
-        if ($reste -ieq $prefixe) { return $env:USERPROFILE }
-        if ($reste.StartsWith("$prefixe\", 'OrdinalIgnoreCase')) { return Join-Path $env:USERPROFILE $reste.Substring($prefixe.Length + 1) }
+        if ($reste -ieq $prefixe) { return $cible.Profil }
+        if ($reste.StartsWith("$prefixe\", 'OrdinalIgnoreCase')) { return Join-Path $cible.Profil $reste.Substring($prefixe.Length + 1) }
         return 'C:\' + $reste
     }
 
+    $barreTaches = Join-Path $appDataCible 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
     $dossiersLnk = @(
-        [Environment]::GetFolderPath('Desktop'),
+        (Get-DossierUtilisateur 'Desktop' 'Desktop'),
         [Environment]::GetFolderPath('CommonDesktopDirectory'),
-        [Environment]::GetFolderPath('StartMenu'),
+        (Get-DossierUtilisateur 'Start Menu' 'AppData\Roaming\Microsoft\Windows\Start Menu'),
         [Environment]::GetFolderPath('CommonStartMenu'),
-        "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
+        $barreTaches
     ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
 
-    $sauvegardeLnk = Join-Path $env:USERPROFILE 'Sauvegarde-raccourcis'
+    $sauvegardeLnk = Join-Path $cible.Profil 'Sauvegarde-raccourcis'
     $wsh = New-Object -ComObject WScript.Shell
-    $nbCorriges = 0; $aTraiter = @()
+    $nbCorriges = 0; $nbEpingles = 0; $aTraiter = @()
 
-    foreach ($fichier in (Get-ChildItem -Path $dossiersLnk -Filter *.lnk -Recurse -ErrorAction SilentlyContinue)) {
+    foreach ($fichier in (Get-ChildItem -LiteralPath $dossiersLnk -Filter *.lnk -Recurse -ErrorAction SilentlyContinue)) {
         $lnk = $wsh.CreateShortcut($fichier.FullName)
-        $cible = $lnk.TargetPath
-        if ([string]::IsNullOrWhiteSpace($cible)) { continue }   # raccourcis spéciaux (applis du Store...)
+        $cibleLnk = $lnk.TargetPath
+        if ([string]::IsNullOrWhiteSpace($cibleLnk)) { continue }   # raccourcis spéciaux (applis du Store...)
 
-        $nouvelle = Convertir-Chemin $cible
-        $champs = ($cible, $lnk.WorkingDirectory, $lnk.IconLocation, $lnk.Arguments) -join '|'
-        $aModifier = ($nouvelle -ne $cible) -or ($champs.IndexOf($Source, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+        $nouvelle = Convertir-Chemin $cibleLnk
+        $champs = ($cibleLnk, $lnk.WorkingDirectory, $lnk.IconLocation, $lnk.Arguments) -join '|'
+        $aModifier = ($nouvelle -ne $cibleLnk) -or ($champs.IndexOf($Source, [StringComparison]::OrdinalIgnoreCase) -ge 0)
 
         if (-not (Test-Path -LiteralPath $nouvelle -ErrorAction SilentlyContinue)) {
-            if ($aModifier -or $cible -like 'C:\*') { $aTraiter += "$($fichier.Name)  ->  attendu : $nouvelle" }
+            if ($aModifier -or $cibleLnk -like 'C:\*') { $aTraiter += "$($fichier.Name) -> attendu : $nouvelle" }
             continue
         }
         if (-not $aModifier) { continue }
@@ -190,22 +272,39 @@ if ($toutFaire -or $RaccourcisSeulement) {
         }
         $lnk.Save()
         $nbCorriges++
+        if ($fichier.FullName.StartsWith($barreTaches, 'OrdinalIgnoreCase')) { $nbEpingles++ }
         Write-Host "  OK  $($fichier.Name)  ->  $nouvelle" -ForegroundColor Green
     }
-    Write-Host "  Raccourcis corrigés : $nbCorriges$(if ($nbCorriges) { " (originaux dans $sauvegardeLnk)" })"
-    if ($aTraiter) {
-        Write-Host '  Raccourcis cassés (logiciel absent de C:) : réinstallez-le puis relancez avec -RaccourcisSeulement,' -ForegroundColor Yellow
-        Write-Host '  ou supprimez le raccourci et recréez-le depuis le menu Démarrer :' -ForegroundColor Yellow
-        $aTraiter | ForEach-Object { Write-Host "    - $_" -ForegroundColor Yellow }
-    }
+    Noter 'Raccourcis' $true "$nbCorriges corrigé(s)$(if ($nbCorriges) { ", originaux dans $sauvegardeLnk" })"
+    if ($nbEpingles) { Noter 'Raccourcis' $false "$nbEpingles épingle(s) de la barre des tâches corrigée(s) : si l'icône ne s'ouvre pas, désépinglez-la et réépinglez-la" }
+    foreach ($t in $aTraiter) { Noter 'Raccourcis' $false "cassé (logiciel absent de C:) : $t" }
+}
+
+# ---------------------------------------------------------------------------
+# Récapitulatif
+# ---------------------------------------------------------------------------
+Write-Host "`n=== RÉCAPITULATIF (Migration SSD $Version) ===" -ForegroundColor Cyan
+foreach ($r in $recap) {
+    if ($r.OK) { Write-Host ("  OK          {0,-18} {1}" -f $r.Etape, $r.Detail) -ForegroundColor Green }
+    else       { Write-Host ("  À REPRENDRE {0,-18} {1}" -f $r.Etape, $r.Detail) -ForegroundColor Yellow }
 }
 
 if ($toutFaire) {
     Write-Host "`nA reprendre à la main (voir $mig) :" -ForegroundColor Yellow
-    Write-Host '  - Chrome / Edge      : importer le fichier CSV de mots de passe exporté sur l''ancien PC, puis le SUPPRIMER'
+    Write-Host '  - Chrome / Edge      : importer le fichier CSV de mots de passe exporté sur l''ancien PC'
     Write-Host '  - logiciels.csv      : logiciels absents de winget'
     Write-Host '  - imprimantes.csv    : imprimantes (+ ports-imprimantes.csv pour les IP)'
     Write-Host '  - lecteurs-reseau.csv: lecteurs réseau à remapper'
-    Write-Host "Puis supprimez $mig (contient les mots de passe Wi-Fi en clair)."
+    Write-Host "`n$mig contient les mots de passe Wi-Fi (et navigateurs) EN CLAIR." -ForegroundColor Yellow
+    $reponse = if ($Confirme) { '' } else { Read-Host 'Une fois les CSV importés, tapez SUPPRIMER pour effacer ce dossier maintenant (Entrée = plus tard)' }
+    if ($reponse -ceq 'SUPPRIMER') {
+        Remove-Item -LiteralPath $mig -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path $mig) { Write-Host "  Suppression incomplète : effacez $mig à la main." -ForegroundColor Yellow }
+        else { Write-Host "  $mig supprimé." -ForegroundColor Green }
+    } else {
+        Write-Host "  Pensez à supprimer $mig plus tard." -ForegroundColor Yellow
+    }
 }
 Write-Host "`nTest final : éjectez l'ancien SSD et ouvrez chaque raccourci du Bureau." -ForegroundColor Cyan
+if ($recap | Where-Object { -not $_.OK }) { exit 2 }
+exit 0

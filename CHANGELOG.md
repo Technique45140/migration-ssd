@@ -1,0 +1,112 @@
+# Notes de version — Migration SSD
+
+Ce fichier suit le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
+Les numéros de version suivent la [gestion sémantique de version](https://semver.org/lang/fr/) :
+`MAJEUR.MINEUR.CORRECTIF`.
+
+- **MAJEUR** : changement qui oblige à modifier sa façon de s'en servir.
+- **MINEUR** : nouvelle fonction, sans rien casser.
+- **CORRECTIF** : correction de bug uniquement.
+
+Chaque version publiée est marquée d'une étiquette Git (`v1.0.0`…). Les versions 0.x ont
+été reconstituées a posteriori à partir de l'historique de travail.
+
+## [Non publié]
+
+## [1.0.0] — 2026-12-02
+
+Première version considérée comme utilisable chez un client. Corrige les points de l'audit
+du 02/12/2026.
+
+### Corrigé
+- **Mauvais profil utilisateur** quand l'élévation administrateur est validée avec un autre
+  compte (identifiants du technicien) : les scripts ciblent désormais l'utilisateur
+  réellement connecté (propriétaire de l'Explorateur), pour l'export, la copie des fichiers,
+  Firefox, l'ancien AppData, les lecteurs réseau et les raccourcis. Paramètre `-Utilisateur`
+  pour forcer un nom.
+- Le nom enregistré dans `utilisateur.txt` est celui du **dossier** de profil, qui peut
+  différer du nom de compte (comptes Microsoft).
+- **Axisanté** : si la sauvegarde du nouveau poste échoue, l'étape s'arrête sans rien remplacer.
+- **Axisanté** : seuls les services dont l'exécutable est dans `AxiSoftware` ou dont le nom
+  contient « Axisant » sont arrêtés (le service Windows AxInstSV n'est plus concerné).
+- **Axisanté** : copie en `/COPY:DAT` ; les fichiers prennent les droits du dossier installé
+  sur le nouveau poste au lieu de ceux des comptes de l'ancien Windows.
+- Lanceur : une saisie trop longue ne déborde plus sur la question suivante ; le menu
+  s'arrête au lieu de boucler si la console n'est plus lisible ; l'écran est effacé sans
+  passer par `cmd.exe`.
+- Option `-Source` : une lettre seule (`F`) est acceptée.
+
+### Sécurité
+- La sauvegarde `C:\Sauvegarde-Axisante-…` est réservée aux Administrateurs et à SYSTEM
+  (données de santé).
+- En fin de restauration complète, proposition d'effacer le dossier `Migration` de l'ancien
+  SSD (mots de passe Wi-Fi en clair) en tapant `SUPPRIMER`.
+
+### Ajouté
+- Lanceur : détection du poste (ancien / nouveau / non identifié), lettre de l'ancien SSD,
+  profil exporté et présence d'Axisanté affichés en tête ; action conseillée signalée ;
+  confirmation si l'on lance l'export sur ce qui semble être le nouveau poste.
+- Lanceur : résultat affiché à la fin de chaque action (terminé / points à reprendre / erreur).
+- Scripts : récapitulatif final OK / À REPRENDRE et codes retour (0 OK, 2 à reprendre, 1 erreur).
+- Axisanté : confirmation `OUI` obligatoire avant de remplacer les fichiers (paramètre
+  `-Confirme` pour s'en passer).
+- Export : vérification de la création de la liste winget ; contrôle BitLocker de **tous**
+  les volumes fixes, et message clair sur les éditions sans BitLocker.
+- Raccourcis : signalement des épingles de barre des tâches corrigées (à réépingler si besoin).
+- Numéro de version affiché dans le lanceur, les scripts et les propriétés de l'exe ;
+  `build.sh` vérifie que tout porte la même version et que les scripts ont le BOM UTF-8.
+- Fichier `version.txt` écrit dans `C:\Migration` à l'export.
+
+### Modifié
+- Dépôt Git, `README.md` et ce fichier de notes de version.
+
+## [0.5.0] — 2026-12-02
+
+### Ajouté
+- `MigrationSSD.exe` : lanceur unique avec menu (export, restauration complète, Axisanté
+  seulement, raccourcis seulement), demande des droits administrateur, scripts embarqués.
+
+## [0.4.0] — 2026-12-02
+
+### Ajouté
+- Récupération d'**Axisanté** : `Program Files\AxiSoftware`, `Program Files (x86)\AxiSoftware`
+  et `ProgramData\Axi*`, avec sauvegarde préalable du nouveau poste, arrêt des services
+  pendant la copie et refus si Axisanté est ouvert. Option `-AxisanteSeulement`.
+
+### Modifié
+- La correction des raccourcis est intégrée au script 2 (dernière étape), avec l'option
+  `-RaccourcisSeulement`. Elle a d'abord été livrée seule le 01/12 avant l'ajout d'Axisanté.
+
+### Supprimé
+- `3-corriger-raccourcis.ps1`, remplacé par l'étape du script 2.
+
+## [0.3.0] — 2026-12-01
+
+### Ajouté
+- `3-corriger-raccourcis.ps1` : redirige vers `C:\` les raccourcis du Bureau, du menu
+  Démarrer et de la barre des tâches qui pointent vers l'ancien SSD ; mode simulation par
+  défaut, `-Appliquer` pour corriger, sauvegarde des originaux.
+
+## [0.2.0] — 2026-11-27
+
+Premier état conservé des scripts.
+
+### Ajouté
+- Copie du profil **Firefox** (mots de passe et favoris), sans écraser un profil existant.
+- Instructions d'export CSV des mots de passe Chrome et Edge.
+
+## [0.1.0] — 2026-11-27 (fichiers non conservés)
+
+### Ajouté
+- `1-export-ancien.ps1` : liste winget, liste complète des logiciels, profils Wi-Fi,
+  imprimantes, lecteurs réseau, clé BitLocker.
+- `2-restaurer-nouveau.ps1` : réinstallation winget, profils Wi-Fi, copie non destructive
+  du Bureau, des Documents, Images, Musique, Vidéos, Favoris et Téléchargements, ancien
+  AppData copié à côté.
+
+[Non publié]: ../../compare/v1.0.0...HEAD
+[1.0.0]: ../../compare/v0.5.0...v1.0.0
+[0.5.0]: ../../compare/v0.4.0...v0.5.0
+[0.4.0]: ../../compare/v0.3.0...v0.4.0
+[0.3.0]: ../../compare/v0.2.0...v0.3.0
+[0.2.0]: ../../releases/tag/v0.2.0

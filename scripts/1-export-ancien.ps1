@@ -1,17 +1,57 @@
 ﻿#Requires -RunAsAdministrator
-# A lancer sur l'ANCIEN Windows (démarré sur l'ancien SSD).
+# Migration SSD - étape 1 : à lancer sur l'ANCIEN Windows (démarré sur l'ancien SSD).
 # Tout est écrit dans C:\Migration, qu'on retrouvera ensuite via le boîtier USB.
+# Optionnel : -Utilisateur 'nom' si la détection de l'utilisateur connecté se trompe.
+# Code retour : 0 = tout est OK, 2 = terminé avec des points à reprendre.
+param([string]$Utilisateur)
+
+$Version = '1.0.0'
 $out = 'C:\Migration'
+$aReprendre = @()
+
+# Utilisateur réellement connecté (propriétaire de l'Explorateur dans cette session),
+# et pas le compte qui a validé l'élévation administrateur.
+function Get-UtilisateurCible([string]$Nom) {
+    $domaine = $null
+    if (-not $Nom) {
+        $session = (Get-Process -Id $PID).SessionId
+        $explorer = Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" |
+            Where-Object SessionId -eq $session | Select-Object -First 1
+        if ($explorer) {
+            $o = Invoke-CimMethod -InputObject $explorer -MethodName GetOwner
+            if ($o.ReturnValue -eq 0) { $Nom = $o.User; $domaine = $o.Domain }
+        }
+        if (-not $Nom) { $Nom = $env:USERNAME }
+    }
+    $sid = $null
+    try {
+        $compte = if ($domaine) { "$domaine\$Nom" } else { $Nom }
+        $sid = (New-Object Security.Principal.NTAccount($compte)).Translate([Security.Principal.SecurityIdentifier]).Value
+    } catch { }
+    $profil = if ($sid) { (Get-CimInstance Win32_UserProfile -Filter "SID='$sid'").LocalPath }
+    if (-not $profil) { $profil = Join-Path (Split-Path $env:USERPROFILE) $Nom }
+    [pscustomobject]@{ Nom = $Nom; Sid = $sid; Profil = $profil }
+}
+
+Write-Host "Migration SSD $Version - export de l'ancien poste" -ForegroundColor Cyan
+$cible = Get-UtilisateurCible $Utilisateur
+Write-Host "Utilisateur : $($cible.Nom)  (profil $($cible.Profil))" -ForegroundColor Cyan
+if ($cible.Nom -ne $env:USERNAME) {
+    Write-Host "  Élévation faite avec le compte $env:USERNAME : l'export porte bien sur $($cible.Nom)." -ForegroundColor Yellow
+}
 New-Item -ItemType Directory -Force "$out\wifi" | Out-Null
 
 Write-Host '1/5 Logiciels (winget)...'
 winget export -o "$out\apps.json" --accept-source-agreements | Out-Null
+if (-not (Test-Path "$out\apps.json")) {
+    $aReprendre += "Liste winget non créée (winget absent ou en erreur) : la restauration ne pourra pas réinstaller les logiciels automatiquement."
+}
 
 Write-Host '2/5 Liste complète des logiciels installés...'
 # Inclut ceux que winget ne sait pas réinstaller : à reprendre à la main
 $keys = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
-        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
-        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+if ($cible.Sid) { $keys += "Registry::HKEY_USERS\$($cible.Sid)\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" }
 Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object DisplayName |
     Sort-Object DisplayName -Unique | Select-Object DisplayName, DisplayVersion, Publisher |
     Export-Csv "$out\logiciels.csv" -NoTypeInformation -Encoding UTF8
@@ -24,20 +64,28 @@ Get-Printer | Select-Object Name, DriverName, PortName, Shared |
     Export-Csv "$out\imprimantes.csv" -NoTypeInformation -Encoding UTF8
 Get-PrinterPort | Where-Object PrinterHostAddress | Select-Object Name, PrinterHostAddress |
     Export-Csv "$out\ports-imprimantes.csv" -NoTypeInformation -Encoding UTF8
-# HKCU et non Get-SmbMapping : la session admin ne voit pas les lecteurs de l'utilisateur
-Get-ChildItem HKCU:\Network -ErrorAction SilentlyContinue |
+# Lecteurs réseau lus dans la ruche de l'utilisateur connecté (la session admin ne les voit pas)
+$reseau = if ($cible.Sid) { "Registry::HKEY_USERS\$($cible.Sid)\Network" } else { 'HKCU:\Network' }
+Get-ChildItem $reseau -ErrorAction SilentlyContinue |
     ForEach-Object { [pscustomobject]@{ Lettre = $_.PSChildName; Chemin = $_.GetValue('RemotePath') } } |
     Export-Csv "$out\lecteurs-reseau.csv" -NoTypeInformation -Encoding UTF8
 
-$env:USERNAME | Set-Content "$out\utilisateur.txt"
+# Nom du DOSSIER de profil (peut différer du nom de compte, ex. compte Microsoft)
+Split-Path $cible.Profil -Leaf | Set-Content "$out\utilisateur.txt"
+$Version | Set-Content "$out\version.txt"
 
 Write-Host '5/5 BitLocker...'
-$bl = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction SilentlyContinue
-if ($bl -and $bl.VolumeStatus -ne 'FullyDecrypted') {
-    $key = ($bl.KeyProtector | Where-Object KeyProtectorType -eq 'RecoveryPassword').RecoveryPassword
-    Write-Host "`nATTENTION : le disque est chiffré BitLocker. Branché en USB, il demandera cette clé :" -ForegroundColor Yellow
-    Write-Host "  $key" -ForegroundColor Yellow
-    Write-Host '  Notez-la ailleurs que sur ce disque (papier, téléphone).' -ForegroundColor Yellow
+if (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue) {
+    Get-BitLockerVolume -ErrorAction SilentlyContinue |
+        Where-Object { $_.VolumeType -ne 'Removable' -and $_.VolumeStatus -ne 'FullyDecrypted' } |
+        ForEach-Object {
+            $key = ($_.KeyProtector | Where-Object KeyProtectorType -eq 'RecoveryPassword').RecoveryPassword
+            Write-Host "`nATTENTION : le volume $($_.MountPoint) est chiffré BitLocker. Branché en USB, il demandera cette clé :" -ForegroundColor Yellow
+            Write-Host "  $key" -ForegroundColor Yellow
+            Write-Host '  Notez-la ailleurs que sur ce disque (papier, téléphone).' -ForegroundColor Yellow
+        }
+} else {
+    Write-Host '  BitLocker non disponible sur cette édition de Windows : rien à noter.'
 }
 
 # Chrome/Edge chiffrent les mots de passe avec la clé de CETTE installation Windows :
@@ -48,5 +96,13 @@ Write-Host '  Chrome : chrome://password-manager/settings -> Exporter les mots d
 Write-Host '  (Inutile si vous êtes connecté au navigateur avec la synchro des mots de passe active.)'
 Write-Host '  Firefox : rien à faire, le script de restauration copie le profil.'
 
-Write-Host "`nTerminé. Contenu de $out :" -ForegroundColor Green
+Write-Host "`nContenu de $out :" -ForegroundColor Green
 Get-ChildItem $out | Format-Table Name, Length -AutoSize
+
+Write-Host '=== RÉCAPITULATIF ===' -ForegroundColor Cyan
+if ($aReprendre) {
+    $aReprendre | ForEach-Object { Write-Host "  À reprendre : $_" -ForegroundColor Yellow }
+    exit 2
+}
+Write-Host '  Export terminé sans erreur.' -ForegroundColor Green
+exit 0
