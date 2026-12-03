@@ -13,6 +13,29 @@ Chaque version publiée est marquée d'une étiquette Git (`v1.0.0`…). Les ver
 
 ## [Non publié]
 
+## [1.2.0] — 2026-12-03
+
+### Modifié
+- Nouvelle interface de l'assistant fenêtré, pour qu'on sache tout de suite s'il faut
+  **exporter** ou **restaurer** :
+  - un bandeau de couleur annonce « Ce PC est l'**Ancien poste** » (rouge) ou « Ce PC est le
+    **Nouveau poste** » (bleu), avec le chemin des données et les raisons de la détection
+    (date d'installation de Windows, export trouvé, Axisanté, profil) ;
+  - un seul gros bouton fait l'action conseillée (« Exporter cet ancien poste »,
+    « Tout restaurer sur ce PC » ou « Rechercher l'ancien SSD » si l'ancien SSD n'est pas branché) ;
+  - un encadré « Ce n'est pas le bon PC ? » permet de basculer si la détection se trompe ;
+  - le choix du disque et des étapes passe dans « Personnaliser », le journal dans
+    « Afficher le détail » ;
+  - logo A2LTI à droite du bandeau.
+- Le bandeau affiche le résultat de la restauration (terminée, points à reprendre ou arrêt).
+
+### Ajouté
+- Écran « Export terminé / Avant d'éteindre ce PC » après l'export : clé BitLocker en grand
+  (avec case « J'ai noté la clé »), boutons pour ouvrir Edge et Chrome à la page d'export des
+  mots de passe, rappel de la suite, points à reprendre éventuels.
+- `1-export-ancien.ps1 -Resultat 'fichier.txt'` : écrit le récapitulatif (clés BitLocker,
+  points à reprendre) pour l'assistant.
+
 ## [1.1.1] — 2026-12-03
 
 ### Corrigé
@@ -168,7 +191,8 @@ Premier état conservé des scripts.
   du Bureau, des Documents, Images, Musique, Vidéos, Favoris et Téléchargements, ancien
   AppData copié à côté.
 
-[Non publié]: ../../compare/v1.1.1...HEAD
+[Non publié]: ../../compare/v1.2.0...HEAD
+[1.2.0]: ../../compare/v1.1.1...v1.2.0
 [1.1.1]: ../../compare/v1.1.0...v1.1.1
 [1.1.0]: ../../compare/v1.0.0...v1.1.0
 [1.0.0]: ../../compare/v0.5.0...v1.0.0

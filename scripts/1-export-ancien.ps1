@@ -2,12 +2,15 @@
 # Migration SSD - étape 1 : à lancer sur l'ANCIEN Windows (démarré sur l'ancien SSD).
 # Tout est écrit dans C:\Migration, qu'on retrouvera ensuite via le boîtier USB.
 # Optionnel : -Utilisateur 'nom' si la détection de l'utilisateur connecté se trompe.
+# Optionnel : -Resultat 'chemin.txt' écrit le récapitulatif (clés BitLocker, points à reprendre),
+# champs séparés par des tabulations ; utilisé par l'assistant fenêtré.
 # Code retour : 0 = tout est OK, 2 = terminé avec des points à reprendre.
-param([string]$Utilisateur)
+param([string]$Utilisateur, [string]$Resultat)
 
-$Version = '1.1.1'
+$Version = '1.2.0'
 $out = 'C:\Migration'
 $aReprendre = @()
+$clesBitLocker = @()
 
 # Utilisateur réellement connecté (propriétaire de l'Explorateur dans cette session),
 # et pas le compte qui a validé l'élévation administrateur.
@@ -85,7 +88,10 @@ if (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue) {
         }
         $key = ($v.KeyProtector | Where-Object KeyProtectorType -eq 'RecoveryPassword').RecoveryPassword
         Write-Host "`nATTENTION : le volume $($v.MountPoint) est chiffré BitLocker. Branché en USB, il demandera cette clé :" -ForegroundColor Yellow
-        if ($key) { Write-Host "  $key" -ForegroundColor Yellow }
+        if ($key) {
+            Write-Host "  $key" -ForegroundColor Yellow
+            foreach ($k in @($key)) { $clesBitLocker += [pscustomobject]@{ Volume = $v.MountPoint; Cle = $k } }
+        }
         else {
             Write-Host '  AUCUNE clé de récupération trouvée sur ce volume : désactivez BitLocker avant de changer de disque.' -ForegroundColor Red
             $aReprendre += "Volume $($v.MountPoint) chiffré sans clé de récupération : désactiver BitLocker avant la migration."
@@ -107,10 +113,22 @@ Write-Host '  Firefox : rien à faire, le script de restauration copie le profil
 Write-Host "`nContenu de $out :" -ForegroundColor Green
 Get-ChildItem $out | Format-Table Name, Length -AutoSize
 
+$code = if ($aReprendre) { 2 } else { 0 }
+if ($Resultat) {
+    # Une information par ligne, champs séparés par des tabulations (même principe que le script 2)
+    try {
+        $net = { param($x) ([string]$x) -replace '[\t\r\n]+', ' ' }
+        $lignes = @("Version`t$Version", "Code`t$code", "Migration`t$out")
+        foreach ($c in $clesBitLocker) { $lignes += "BitLocker`t$(& $net $c.Volume)`t$(& $net $c.Cle)" }
+        foreach ($r in $aReprendre) { $lignes += "Reprendre`t$(& $net $r)" }
+        [IO.File]::WriteAllLines($Resultat, [string[]]$lignes, (New-Object System.Text.UTF8Encoding($false)))
+    } catch { }
+}
+
 Write-Host '=== RÉCAPITULATIF ===' -ForegroundColor Cyan
 if ($aReprendre) {
     $aReprendre | ForEach-Object { Write-Host "  À reprendre : $_" -ForegroundColor Yellow }
-    exit 2
+} else {
+    Write-Host '  Export terminé sans erreur.' -ForegroundColor Green
 }
-Write-Host '  Export terminé sans erreur.' -ForegroundColor Green
-exit 0
+exit $code

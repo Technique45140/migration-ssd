@@ -7,12 +7,13 @@ Firefox, Axisanté, raccourcis).
 ## Utilisation
 
 Deux façons de lancer les outils, au choix :
-- `MigrationSSD-Assistant.exe` : fenêtre avec cases à cocher (recommandé) ;
+- `MigrationSSD-Assistant.exe` : fenêtre qui reconnaît l'ancien ou le nouveau poste et propose
+  la bonne action (recommandé) ;
 - `MigrationSSD.exe` : menu en mode console.
 
 1. **Sur l'ancien poste** (démarré sur l'ancien SSD) : assistant, « Exporter cet ancien
-   poste » (ou console, choix **1**).
-   Exporter ensuite à la main les mots de passe Chrome / Edge en CSV dans `C:\Migration`.
+   poste » (ou console, choix **1**), puis suivre l'écran « Avant d'éteindre ce PC »
+   (clé BitLocker, mots de passe Chrome / Edge en CSV dans `C:\Migration`).
 2. Installer Windows 11 sur le nouveau SSD (ancien SSD débranché).
 3. Si Axisanté est utilisé : l'installer sur le nouveau poste, **même version** que l'ancien.
 4. **Sur le nouveau poste**, ancien SSD branché en USB : assistant, « Tout restaurer »
@@ -42,7 +43,7 @@ Set-ExecutionPolicy -Scope Process Bypass -Force
 | `scripts/1-export-ancien.ps1` | Export depuis l'ancien poste |
 | `scripts/2-restaurer-nouveau.ps1` | Restauration sur le nouveau poste (options décrites en tête du fichier : `-Etapes`, `-Source`, `-Utilisateur`, `-Confirme`, `-IgnorerEspace`, `-ForcerVersionAxisante`, `-Rapport`…) |
 | `lanceur/` | Source du lanceur console `MigrationSSD.exe` (C, MinGW) |
-| `assistant/` | Source de l'assistant fenêtré `MigrationSSD-Assistant.exe` (C# WinForms, .NET Framework 4) |
+| `assistant/` | Source de l'assistant fenêtré `MigrationSSD-Assistant.exe` (C# WinForms, .NET Framework 4) et logo A2LTI |
 | `build.sh` | Compile les deux exe et `dist/SHA256SUMS.txt` (paquets `gcc-mingw-w64-x86-64` et `mono-devel`) |
 | `docs/` | Audit et spécifications des versions |
 | `VERSION` | Numéro de version en cours |

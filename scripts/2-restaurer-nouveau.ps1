@@ -24,7 +24,7 @@ param(
     [string]$Rapport, [string]$Resultat
 )
 
-$Version = '1.1.1'
+$Version = '1.2.0'
 $debut = Get-Date
 
 # ----------------------------------------------------------------- étapes
