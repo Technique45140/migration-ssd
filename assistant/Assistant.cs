@@ -62,7 +62,7 @@ namespace MigrationSSD
                 e.Axisante = Directory.Exists(r + @"Program Files\AxiSoftware") || Directory.Exists(r + @"Program Files (x86)\AxiSoftware");
                 try { if (e.ExportTrouve) e.Profil = File.ReadAllLines(r + @"Migration\utilisateur.txt", Encoding.Default).FirstOrDefault() ?? ""; }
                 catch { }
-                e.Profil = e.Profil.Trim().TrimStart('\uFEFF');
+                e.Profil = e.Profil.Trim().TrimStart(new[] { '\uFEFF' });
             }
             return e;
         }
@@ -371,7 +371,7 @@ namespace MigrationSSD
             {
                 barre.Maximum = total;
                 barre.Value = Math.Min(total, Math.Max(0, n - 1));
-                lblEtape.Text = string.Format("Étape {0} sur {1} : {2}", n, total, m.Groups[5].Value.TrimEnd('.'));
+                lblEtape.Text = string.Format("Étape {0} sur {1} : {2}", n, total, m.Groups[5].Value.TrimEnd(new[] { '.' }));
             }
         }
 
@@ -388,7 +388,7 @@ namespace MigrationSSD
             {
                 foreach (var l in File.ReadAllLines(fichierResultat, Encoding.UTF8))
                 {
-                    var c = l.Split('\t');
+                    var c = l.Split(new[] { '\t' });
                     if (c[0] == "Code" && c.Length > 1) int.TryParse(c[1], out code);
                     else if (c[0] == "Rapport" && c.Length > 1 && c[1].Length > 0) rapport = c[1];
                     else if (c[0] == "Migration" && c.Length > 1 && c[1].Length > 0) dossierMigration = c[1];

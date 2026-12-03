@@ -1,6 +1,6 @@
 #!/bin/sh
 # Compile dist/MigrationSSD.exe (console, C, MinGW : paquet gcc-mingw-w64-x86-64)
-# et dist/MigrationSSD-Assistant.exe (fenêtre, C# WinForms .NET Framework 4, Mono : paquets mono-mcs et libmono-system-windows-forms4.0-cil).
+# et dist/MigrationSSD-Assistant.exe (fenêtre, C# WinForms .NET Framework 4, Mono : paquet mono-devel).
 # La version vient du fichier VERSION ; les scripts doivent porter la même.
 set -e
 cd "$(dirname "$0")"
@@ -32,8 +32,13 @@ cat > dist/Version.cs <<EOF
 [assembly: System.Reflection.AssemblyTitle("Migration SSD - assistant")]
 namespace MigrationSSD { static class VersionInfo { public const string Numero = "$V"; } }
 EOF
+# Compilé contre les assemblys de référence .NET Framework 4.8 (pas l'implémentation Mono) :
+# sinon mcs peut choisir des surcharges absentes de Windows, ex. String.TrimStart(char).
+REF=/usr/lib/mono/4.8-api
+[ -f "$REF/mscorlib.dll" ] || { echo "$REF absent : installer le paquet mono-devel" >&2; exit 1; }
 mcs -nologo -codepage:utf8 -target:winexe -optimize+ -platform:anycpu \
-  -r:System.Windows.Forms.dll -r:System.Drawing.dll \
+  -nostdlib -noconfig -r:$REF/mscorlib.dll -r:$REF/System.dll -r:$REF/System.Core.dll \
+  -r:$REF/System.Windows.Forms.dll -r:$REF/System.Drawing.dll \
   -win32res:dist/assistant.res \
   -resource:scripts/1-export-ancien.ps1,1-export-ancien.ps1 \
   -resource:scripts/2-restaurer-nouveau.ps1,2-restaurer-nouveau.ps1 \

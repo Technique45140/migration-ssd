@@ -13,6 +13,14 @@ Chaque version publiée est marquée d'une étiquette Git (`v1.0.0`…). Les ver
 
 ## [Non publié]
 
+## [1.1.1] — 2026-12-03
+
+### Corrigé
+- L'assistant fenêtré (`MigrationSSD-Assistant.exe`) plantait dès l'ouverture sous Windows
+  (« Méthode introuvable : System.String.TrimStart(Char) »). Il est désormais compilé contre
+  les assemblys de référence .NET Framework 4.8, ce qui empêche ce type d'erreur.
+- Le lanceur console et les scripts ne changent pas (seul leur numéro de version suit).
+
 ## [1.1.0] — 2026-12-02
 
 ### Ajouté
@@ -160,7 +168,8 @@ Premier état conservé des scripts.
   du Bureau, des Documents, Images, Musique, Vidéos, Favoris et Téléchargements, ancien
   AppData copié à côté.
 
-[Non publié]: ../../compare/v1.1.0...HEAD
+[Non publié]: ../../compare/v1.1.1...HEAD
+[1.1.1]: ../../compare/v1.1.0...v1.1.1
 [1.1.0]: ../../compare/v1.0.0...v1.1.0
 [1.0.0]: ../../compare/v0.5.0...v1.0.0
 [0.5.0]: ../../compare/v0.4.0...v0.5.0
