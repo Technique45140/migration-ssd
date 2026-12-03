@@ -45,6 +45,7 @@ Set-ExecutionPolicy -Scope Process Bypass -Force
 | `lanceur/` | Source du lanceur console `MigrationSSD.exe` (C, MinGW) |
 | `assistant/` | Source de l'assistant fenêtré `MigrationSSD-Assistant.exe` (C# WinForms, .NET Framework 4) et logo A2LTI |
 | `build.sh` | Compile les deux exe et `dist/SHA256SUMS.txt` (paquets `gcc-mingw-w64-x86-64` et `mono-devel`) |
+| `assets/` | Icône de l'application : `icone.svg` (source) et `icone.ico` (16 à 256 px) |
 | `docs/` | Audit et spécifications des versions |
 | `VERSION` | Numéro de version en cours |
 | `CHANGELOG.md` | Notes de version |

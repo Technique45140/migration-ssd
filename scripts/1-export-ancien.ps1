@@ -7,7 +7,7 @@
 # Code retour : 0 = tout est OK, 2 = terminé avec des points à reprendre.
 param([string]$Utilisateur, [string]$Resultat)
 
-$Version = '1.2.0'
+$Version = '1.2.1'
 $out = 'C:\Migration'
 $aReprendre = @()
 $clesBitLocker = @()

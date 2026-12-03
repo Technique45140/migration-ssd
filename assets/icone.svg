@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Icône Migration SSD (piste 4 « Cycle ») : deux flèches autour d'un disque -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#1d5fd1"/>
+  <path d="M17 27a16 16 0 0 1 27-7" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M45 13v8h-8" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M47 37a16 16 0 0 1-27 7" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M19 51v-8h8" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="25" y="26" width="14" height="12" rx="2.5" fill="#fff"/>
+</svg>

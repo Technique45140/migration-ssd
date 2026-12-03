@@ -462,6 +462,12 @@ namespace MigrationSSD
             BackColor = Color.White;
             ForeColor = Encre;
             logo = Dessin.Logo();
+            try
+            {
+                using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("icone.ico"))
+                    if (s != null) Icon = new Icon(s);   // toutes les tailles : barre des tâches nette
+            }
+            catch { }
             Construire();
             Shown += (s, e) => Actualiser('\0');
             FormClosing += Fermeture;

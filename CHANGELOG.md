@@ -13,6 +13,13 @@ Chaque version publiée est marquée d'une étiquette Git (`v1.0.0`…). Les ver
 
 ## [Non publié]
 
+## [1.2.1] — 2026-12-03
+
+### Ajouté
+- Icône de l'application (deux flèches autour d'un disque, sur fond bleu) pour les deux exe :
+  barre des tâches, Explorateur, fenêtre de l'assistant. Source : `assets/icone.svg`,
+  fichier Windows `assets/icone.ico` (16 à 256 px).
+
 ## [1.2.0] — 2026-12-03
 
 ### Modifié
@@ -191,7 +198,8 @@ Premier état conservé des scripts.
   du Bureau, des Documents, Images, Musique, Vidéos, Favoris et Téléchargements, ancien
   AppData copié à côté.
 
-[Non publié]: ../../compare/v1.2.0...HEAD
+[Non publié]: ../../compare/v1.2.1...HEAD
+[1.2.1]: ../../compare/v1.2.0...v1.2.1
 [1.2.0]: ../../compare/v1.1.1...v1.2.0
 [1.1.1]: ../../compare/v1.1.0...v1.1.1
 [1.1.0]: ../../compare/v1.0.0...v1.1.0

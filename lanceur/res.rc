@@ -1,6 +1,7 @@
 #include <winver.h>
 #include "version.h"
 1 24 "app.manifest"
+1 ICON "../assets/icone.ico"
 101 RCDATA "../scripts/1-export-ancien.ps1"
 102 RCDATA "../scripts/2-restaurer-nouveau.ps1"
 VS_VERSION_INFO VERSIONINFO

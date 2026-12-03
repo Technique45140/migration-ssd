@@ -43,6 +43,7 @@ mcs -nologo -codepage:utf8 -target:winexe -optimize+ -platform:anycpu \
   -resource:scripts/1-export-ancien.ps1,1-export-ancien.ps1 \
   -resource:scripts/2-restaurer-nouveau.ps1,2-restaurer-nouveau.ps1 \
   -resource:assistant/logo-a2lti.png,logo.png \
+  -resource:assets/icone.ico,icone.ico \
   -out:dist/MigrationSSD-Assistant.exe assistant/Assistant.cs dist/Version.cs
 rm dist/Version.cs dist/assistant.res
 
